@@ -1,4 +1,4 @@
-[
+export const holdingsData = [
   {"ticker":"VZ","name":"Verizon Communications","weight":8,"tier":1},
   {"ticker":"T","name":"AT&T","weight":8,"tier":1},
   {"ticker":"TMUS","name":"T-Mobile US","weight":8,"tier":1},
@@ -17,4 +17,4 @@
   {"ticker":"NOK","name":"Nokia","weight":4,"tier":3},
   {"ticker":"ERIC","name":"Ericsson","weight":3,"tier":3},
   {"ticker":"LBTYA","name":"Liberty Global","weight":3,"tier":3}
-]
+];

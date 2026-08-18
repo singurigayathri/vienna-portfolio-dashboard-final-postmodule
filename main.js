@@ -1,5 +1,6 @@
 // GenAI Finance course, starter scaffold & Portfolio Technical Dashboard + Allocation, Thesis, Disclosure, and Refresh.
 import * as d3 from 'd3';
+import { holdingsData } from './holdings.js';
 
 const form = document.getElementById('ticker-form');
 const results = document.getElementById('results');
@@ -272,7 +273,6 @@ tabSingle.addEventListener('click', () => {
 });
 
 let portfolioCache = null;
-let cachedHoldings = null;
 
 tabPortfolio.addEventListener('click', async () => {
   tabPortfolio.classList.add('active');
@@ -314,16 +314,10 @@ document.getElementById('fetch-portfolio-btn').addEventListener('click', async (
 
   portfolioCache = null;
   chartsPanel.style.display = 'none';
-  portfolioResults.innerHTML = `<p class="placeholder"><span class="loading-pulse"></span>Loading holdings.json...</p>`;
+  portfolioResults.innerHTML = `<p class="placeholder"><span class="loading-pulse"></span>Initializing portfolio holdings...</p>`;
 
   try {
-    if (!cachedHoldings) {
-      const res = await fetch('./holdings.json');
-      if (!res.ok) throw new Error(`(HTTP ${res.status}) Failed to load holdings.json`);
-      cachedHoldings = await res.json();
-    }
-
-    const holdings = cachedHoldings;
+    const holdings = holdingsData;
     const enrichedHoldings = [];
 
     // Group into 8, 8, 2 to respect 8 req/min limit
