@@ -1,0 +1,6 @@
+{
+  "name": "GenAI Finance App",
+  "description": "Financial analysis tool powered by Twelve Data and OpenRouter",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

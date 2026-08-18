@@ -1,0 +1,20 @@
+[
+  {"ticker":"VZ","name":"Verizon Communications","weight":8,"tier":1},
+  {"ticker":"T","name":"AT&T","weight":8,"tier":1},
+  {"ticker":"TMUS","name":"T-Mobile US","weight":8,"tier":1},
+  {"ticker":"DTEGY","name":"Deutsche Telekom ADR","weight":8,"tier":1},
+  {"ticker":"EQIX","name":"Equinix","weight":8,"tier":1},
+  {"ticker":"DLR","name":"Digital Realty Trust","weight":6,"tier":2},
+  {"ticker":"AMT","name":"American Tower","weight":6,"tier":2},
+  {"ticker":"CCI","name":"Crown Castle","weight":6,"tier":2},
+  {"ticker":"SBAC","name":"SBA Communications","weight":6,"tier":2},
+  {"ticker":"CMCSA","name":"Comcast","weight":6,"tier":2},
+  {"ticker":"CHTR","name":"Charter Communications","weight":4,"tier":3},
+  {"ticker":"IRM","name":"Iron Mountain","weight":4,"tier":3},
+  {"ticker":"ORAN","name":"Orange ADR","weight":4,"tier":3},
+  {"ticker":"TEF","name":"Telefonica ADR","weight":4,"tier":3},
+  {"ticker":"VOD","name":"Vodafone Group ADR","weight":4,"tier":3},
+  {"ticker":"NOK","name":"Nokia","weight":4,"tier":3},
+  {"ticker":"ERIC","name":"Ericsson","weight":3,"tier":3},
+  {"ticker":"LBTYA","name":"Liberty Global","weight":3,"tier":3}
+]
