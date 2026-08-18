@@ -109,6 +109,15 @@
         </div>
       </section>
 
+      <section class="panel" id="portfolio-backtest-panel" style="display: none;">
+        <h3>Strategy Backtest & Performance Comparison</h3>
+        <p class="field-hint">Compares Buy-and-Hold against a MACD Signal-Following strategy (holding only when lagged signal is bullish, sitting in cash otherwise). Signals are lagged one day; transaction costs are not modelled.</p>
+        <div class="chart-container" style="width: 100%; align-items: stretch;">
+          <div id="backtest-chart-container" style="width: 100%; overflow-x: auto;"></div>
+        </div>
+        <div id="backtest-metrics-container" style="margin-top: 1rem;"></div>
+      </section>
+
       <section class="panel" id="portfolio-results">
         <p class="placeholder">Click "Fetch Signals & Prices" to load technical signals, prices, and allocation charts.</p>
       </section>

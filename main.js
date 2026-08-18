@@ -285,6 +285,8 @@ tabPortfolio.addEventListener('click', async () => {
     renderPortfolioView(portfolioCache);
   } else {
     portfolioResults.innerHTML = '<p class="placeholder">Click "Fetch Signals & Prices" to load portfolio technical analysis & charts.</p>';
+    document.getElementById('portfolio-charts-panel').style.display = 'none';
+    document.getElementById('portfolio-backtest-panel').style.display = 'none';
   }
 });
 
@@ -314,6 +316,7 @@ document.getElementById('fetch-portfolio-btn').addEventListener('click', async (
 
   portfolioCache = null;
   chartsPanel.style.display = 'none';
+  document.getElementById('portfolio-backtest-panel').style.display = 'none';
   portfolioResults.innerHTML = `<p class="placeholder"><span class="loading-pulse"></span>Initializing portfolio holdings...</p>`;
 
   try {
@@ -379,6 +382,7 @@ document.getElementById('fetch-portfolio-btn').addEventListener('click', async (
             ...h,
             price: latestVal.close,
             dailyChange: dailyChangePct,
+            values: values,
             ...indicators
           };
         } catch (err) {
@@ -657,9 +661,16 @@ function formatCurrency(val) {
 function renderPortfolioView(holdings) {
   const portfolioResults = document.getElementById('portfolio-results');
   const chartsPanel = document.getElementById('portfolio-charts-panel');
+  const backtestPanel = document.getElementById('portfolio-backtest-panel');
   chartsPanel.style.display = 'block';
+  backtestPanel.style.display = 'block';
 
   renderCharts(holdings);
+
+  const backtestResult = runBacktest(holdings);
+  if (backtestResult) {
+    renderBacktestChart(backtestResult);
+  }
 
   const summary = computeSummary(holdings);
 
@@ -899,4 +910,275 @@ function renderCharts(holdings) {
     .style('fill', '#6B2D4F')
     .style('font-weight', '700')
     .text(d => `${d.weight}%`);
+}
+
+// ==========================================
+// Backtest Engine & Chart
+// ==========================================
+
+function runBacktest(holdings) {
+  const dateMap = {};
+  holdings.forEach((h) => {
+    if (!h.values || h.values.length < 50) return;
+    h.values.forEach(v => {
+      if (!dateMap[v.date]) dateMap[v.date] = {};
+      dateMap[v.date][h.ticker] = v.close;
+    });
+  });
+
+  const sortedDates = Object.keys(dateMap).sort((a, b) => (a < b ? -1 : 1));
+  if (sortedDates.length < 60) return null;
+
+  const holdingTimeSeries = {};
+  holdings.forEach(h => {
+    if (!h.values || h.values.length < 50) return;
+    const closes = h.values.map(v => v.close);
+    const sma50 = calculateSMA(closes, 50);
+    const sma200 = calculateSMA(closes, 200);
+    const macdData = calculateMACD(closes, 12, 26, 9);
+    
+    holdingTimeSeries[h.ticker] = h.values.map((v, i) => {
+      const prevSma50 = i >= 1 ? sma50[i-1] : null;
+      const prevSma200 = i >= 1 ? sma200[i-1] : null;
+      const prevMacd = i >= 1 ? macdData.macd[i-1] : null;
+      const prevSignal = i >= 1 ? macdData.signal[i-1] : null;
+
+      let isBullish = false;
+      if (prevMacd !== null && prevSignal !== null && prevSma50 !== null && prevSma200 !== null) {
+        if (prevMacd > prevSignal && prevSma50 > prevSma200) {
+          isBullish = true;
+        }
+      }
+      return {
+        date: v.date,
+        close: v.close,
+        isBullish
+      };
+    });
+  });
+
+  const dailyDataByDate = {};
+  holdings.forEach(h => {
+    const ts = holdingTimeSeries[h.ticker];
+    if (!ts) return;
+    ts.forEach(item => {
+      if (!dailyDataByDate[item.date]) dailyDataByDate[item.date] = {};
+      dailyDataByDate[item.date][h.ticker] = {
+        close: item.close,
+        isBullish: item.isBullish
+      };
+    });
+  });
+
+  const validDates = sortedDates.slice(50);
+  if (validDates.length < 10) return null;
+
+  let bhCumulative = 1.0;
+  let sigCumulative = 1.0;
+
+  const bhReturns = [];
+  const sigReturns = [];
+  const series = [];
+
+  series.push({
+    date: validDates[0],
+    buyAndHold: 1.0,
+    signalStrategy: 1.0
+  });
+
+  for (let i = 1; i < validDates.length; i++) {
+    const prevDate = validDates[i-1];
+    const currDate = validDates[i];
+
+    const prevPrices = dailyDataByDate[prevDate];
+    const currPrices = dailyDataByDate[currDate];
+
+    if (!prevPrices || !currPrices) continue;
+
+    let dayBhReturn = 0;
+    let daySigReturn = 0;
+
+    holdings.forEach(h => {
+      const pPrev = prevPrices[h.ticker]?.close;
+      const pCurr = currPrices[h.ticker]?.close;
+      const isBullishPrev = prevPrices[h.ticker]?.isBullish || false;
+      const weight = h.weight / 100;
+
+      if (pPrev && pCurr && pPrev > 0) {
+        const assetReturn = (pCurr - pPrev) / pPrev;
+        dayBhReturn += weight * assetReturn;
+        if (isBullishPrev) {
+          daySigReturn += weight * assetReturn;
+        }
+      }
+    });
+
+    bhReturns.push(dayBhReturn);
+    sigReturns.push(daySigReturn);
+
+    bhCumulative *= (1 + dayBhReturn);
+    sigCumulative *= (1 + daySigReturn);
+
+    series.push({
+      date: currDate,
+      buyAndHold: bhCumulative,
+      signalStrategy: sigCumulative
+    });
+  }
+
+  const computeMetrics = (returns, cumulativeSeries) => {
+    const totalReturn = (cumulativeSeries[cumulativeSeries.length - 1].value - 1) * 100;
+    
+    const mean = returns.reduce((a, b) => a + b, 0) / (returns.length || 1);
+    const variance = returns.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / (returns.length || 1);
+    const dailyVol = Math.sqrt(variance);
+    const annVol = dailyVol * Math.sqrt(252) * 100;
+
+    let peak = 1.0;
+    let maxDd = 0;
+    cumulativeSeries.forEach(s => {
+      if (s.value > peak) peak = s.value;
+      const dd = (peak - s.value) / peak;
+      if (dd > maxDd) maxDd = dd;
+    });
+    const maxDrawdown = maxDd * 100;
+
+    return {
+      totalReturn: totalReturn.toFixed(2),
+      annVol: annVol.toFixed(2),
+      maxDrawdown: maxDrawdown.toFixed(2)
+    };
+  };
+
+  const bhSeriesFormatted = series.map(s => ({ date: s.date, value: s.buyAndHold }));
+  const sigSeriesFormatted = series.map(s => ({ date: s.date, value: s.signalStrategy }));
+
+  const bhMetrics = computeMetrics(bhReturns, bhSeriesFormatted);
+  const sigMetrics = computeMetrics(sigReturns, sigSeriesFormatted);
+
+  return {
+    series,
+    bhMetrics,
+    sigMetrics
+  };
+}
+
+function renderBacktestChart(backtestResult) {
+  const container = document.getElementById('backtest-chart-container');
+  const metricsContainer = document.getElementById('backtest-metrics-container');
+  container.innerHTML = '';
+
+  const data = backtestResult.series;
+
+  const margin = { top: 25, right: 30, bottom: 30, left: 50 };
+  const width = Math.max(container.clientWidth || 650, 600) - margin.left - margin.right;
+  const height = 300 - margin.top - margin.bottom;
+
+  const svg = d3.select(container)
+    .append('svg')
+    .attr('width', width + margin.left + margin.right)
+    .attr('height', height + margin.top + margin.bottom)
+    .append('g')
+    .attr('transform', `translate(${margin.left}, ${margin.top})`);
+
+  const parseDate = d3.timeParse('%Y-%m-%d');
+  const formattedData = data.map(d => ({
+    date: parseDate(d.date) || new Date(d.date),
+    buyAndHold: d.buyAndHold,
+    signalStrategy: d.signalStrategy
+  }));
+
+  const x = d3.scaleTime()
+    .domain(d3.extent(formattedData, d => d.date))
+    .range([0, width]);
+
+  const yMin = d3.min(formattedData, d => Math.min(d.buyAndHold, d.signalStrategy)) * 0.98;
+  const yMax = d3.max(formattedData, d => Math.max(d.buyAndHold, d.signalStrategy)) * 1.02;
+
+  const y = d3.scaleLinear()
+    .domain([yMin, yMax])
+    .range([height, 0]);
+
+  svg.append('g')
+    .attr('transform', `translate(0, ${height})`)
+    .call(d3.axisBottom(x).ticks(6))
+    .selectAll('text')
+    .style('font-family', 'Inter, sans-serif')
+    .style('font-size', '10px')
+    .style('fill', '#7A6B70');
+
+  svg.append('g')
+    .call(d3.axisLeft(y).ticks(6).tickFormat(d => d.toFixed(2)))
+    .selectAll('text')
+    .style('font-family', 'Inter, sans-serif')
+    .style('font-size', '10px')
+    .style('fill', '#7A6B70');
+
+  const lineBH = d3.line()
+    .x(d => x(d.date))
+    .y(d => y(d.buyAndHold));
+
+  const lineSig = d3.line()
+    .x(d => x(d.date))
+    .y(d => y(d.signalStrategy));
+
+  svg.append('path')
+    .datum(formattedData)
+    .attr('fill', 'none')
+    .attr('stroke', '#6B2D4F')
+    .attr('stroke-width', 2.5)
+    .attr('d', lineBH);
+
+  svg.append('path')
+    .datum(formattedData)
+    .attr('fill', 'none')
+    .attr('stroke', '#5C9E7A')
+    .attr('stroke-width', 2.5)
+    .attr('stroke-dasharray', '4,4')
+    .attr('d', lineSig);
+
+  // Legend
+  const legend = svg.append('g')
+    .attr('transform', `translate(10, 0)`);
+
+  legend.append('line').attr('x1', 0).attr('y1', 0).attr('x2', 20).attr('y2', 0).attr('stroke', '#6B2D4F').attr('stroke-width', 2.5);
+  legend.append('text').attr('x', 25).attr('y', 4).style('font-size', '11px').style('font-family', 'Inter, sans-serif').style('fill', '#2b1c24').text('Buy-and-Hold Portfolio');
+
+  legend.append('line').attr('x1', 170).attr('y1', 0).attr('x2', 190).attr('y2', 0).attr('stroke', '#5C9E7A').attr('stroke-width', 2.5).attr('stroke-dasharray', '4,4');
+  legend.append('text').attr('x', 195).attr('y', 4).style('font-size', '11px').style('font-family', 'Inter, sans-serif').style('fill', '#2b1c24').text('MACD Signal Strategy');
+
+  const { bhMetrics, sigMetrics } = backtestResult;
+  metricsContainer.innerHTML = `
+    <div class="table-wrapper" style="margin-top: 1rem;">
+      <table class="portfolio-table">
+        <thead>
+          <tr>
+            <th>Strategy Performance Metric</th>
+            <th>Buy-and-Hold Portfolio</th>
+            <th>MACD Signal Strategy (Cash on Neutral/Bearish)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Total Return (%)</strong></td>
+            <td><span class="${Number(bhMetrics.totalReturn) >= 0 ? 'text-green' : 'text-red'}">${bhMetrics.totalReturn}%</span></td>
+            <td><span class="${Number(sigMetrics.totalReturn) >= 0 ? 'text-green' : 'text-red'}">${sigMetrics.totalReturn}%</span></td>
+          </tr>
+          <tr>
+            <td><strong>Annualised Volatility (%)</strong></td>
+            <td>${bhMetrics.annVol}%</td>
+            <td>${sigMetrics.annVol}%</td>
+          </tr>
+          <tr>
+            <td><strong>Maximum Drawdown (%)</strong></td>
+            <td>${bhMetrics.maxDrawdown}%</td>
+            <td>${sigMetrics.maxDrawdown}%</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="field-hint" style="margin-top: 0.75rem; text-align: center; font-style: italic;">
+      * Note: Signals are lagged one day; transaction costs are not modelled.
+    </p>
+  `;
 }
